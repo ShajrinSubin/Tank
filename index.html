@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TANK: Arena Skirmish</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Start Screen -->
+    <div id="startScreen" class="overlay">
+        <div class="overlay-content">
+            <h1>TANK: Arena Skirmish</h1>
+            <div class="controls-info">
+                <h3>Controls:</h3>
+                <p><strong>Desktop:</strong></p>
+                <p>• W/S or ↑/↓ - Move forward/backward</p>
+                <p>• A/D or ←/→ - Rotate tank left/right</p>
+                <p>• Mouse - Aim turret</p>
+                <p>• Left Click - Shoot</p>
+                <p><strong>Mobile:</strong></p>
+                <p>• Virtual joystick - Move and rotate tank</p>
+                <p>• Tap screen - Shoot in that direction</p>
+                <br>
+                <p><strong>Power-ups:</strong></p>
+                <p>🏥 Health Pack • ⚡ Rapid Fire • 🛡️ Shield</p>
+            </div>
+            <button id="startButton" class="game-button">Start Game</button>
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameOverScreen" class="overlay hidden">
+        <div class="overlay-content">
+            <h1>Game Over</h1>
+            <div id="finalStats">
+                <p>Final Score: <span id="finalScore">0</span></p>
+                <p>Time Survived: <span id="finalTime">0:00</span></p>
+            </div>
+            <button id="playAgainButton" class="game-button">Play Again</button>
+        </div>
+    </div>
+
+    <!-- Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+        <div class="hud-item">
+            <span class="hud-label">Score:</span>
+            <span id="score">0</span>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label">Health:</span>
+            <div id="healthBar">
+                <div class="health-point active"></div>
+                <div class="health-point active"></div>
+                <div class="health-point active"></div>
+            </div>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label">Time:</span>
+            <span id="timeDisplay">0:00</span>
+        </div>
+        <div class="hud-item" id="powerupStatus">
+            <span class="hud-label">Power-up:</span>
+            <span id="powerupText">None</span>
+        </div>
+    </div>
+
+    <!-- Mobile Controls -->
+    <div id="mobileControls" class="hidden">
+        <div id="virtualJoystick">
+            <div id="joystickBase"></div>
+            <div id="joystickKnob"></div>
+        </div>
+        <div id="shootButton">🎯</div>
+    </div>
+
+    <script src="game-classes.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
