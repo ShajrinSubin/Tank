@@ -17,6 +17,12 @@ class Player {
         this.shootDelay = this.normalShootDelay;
         this.activePowerup = null;
         this.invulnerabilityTime = 0;
+        
+        // Firing modes
+        this.firingMode = 'single'; // 'single', 'burst', 'spread'
+        this.burstCount = 0;
+        this.burstDelay = 100;
+        this.autoFire = false;
     }
     
     update(deltaTime, game) {
@@ -62,9 +68,40 @@ class Player {
         if (this.canMoveTo(newX, this.y, game)) this.x = newX;
         if (this.canMoveTo(this.x, newY, game)) this.y = newY;
         
-        // For desktop, still allow mouse aiming for shooting (but not tank rotation)
+        // Keyboard-friendly aiming and firing
         if (!game.isMobile) {
-            this.aimAngle = Math.atan2(game.mouse.y - this.y, game.mouse.x - this.x);
+            // Q/E keys for turret rotation (keyboard-friendly)
+            if (game.keys['KeyQ']) this.aimAngle -= this.rotationSpeed * (deltaTime / 1000);
+            if (game.keys['KeyE']) this.aimAngle += this.rotationSpeed * (deltaTime / 1000);
+            
+            // Mouse aiming (optional)
+            if (game.mouse.x !== 0 || game.mouse.y !== 0) {
+                this.aimAngle = Math.atan2(game.mouse.y - this.y, game.mouse.x - this.x);
+            }
+            
+            // Keyboard firing modes
+            if (game.keys['Digit1']) this.firingMode = 'single';
+            if (game.keys['Digit2']) this.firingMode = 'burst';
+            if (game.keys['Digit3']) this.firingMode = 'spread';
+            
+            // Space bar for shooting (keyboard-friendly)
+            if (game.keys['Space'] && this.shootCooldown <= 0) {
+                this.shootKeyboard();
+            }
+            
+            // Auto-fire toggle with F key
+            if (game.keys['KeyF'] && !game.fKeyPressed) {
+                this.autoFire = !this.autoFire;
+                game.fKeyPressed = true;
+            }
+            if (!game.keys['KeyF']) {
+                game.fKeyPressed = false;
+            }
+            
+            // Auto-fire shooting
+            if (this.autoFire && this.shootCooldown <= 0) {
+                this.shootKeyboard();
+            }
         } else {
             this.aimAngle = this.angle; // On mobile, shoot in the direction tank is facing
         }
@@ -81,6 +118,7 @@ class Player {
     }
     
     canMoveTo(x, y, game) {
+        // Check canvas bounds
         if (x < this.size/2 || x > game.canvas.width - this.size/2 ||
             y < this.size/2 || y > game.canvas.height - this.size/2) {
             return false;
@@ -88,36 +126,37 @@ class Player {
         
         // Check obstacles
         for (let obstacle of game.obstacles) {
-            // Handle rectangular obstacles
-            if (obstacle.width !== undefined && obstacle.height !== undefined) {
-                const tankRadius = this.size / 2;
-                const rectX = obstacle.x - obstacle.width / 2;
-                const rectY = obstacle.y - obstacle.height / 2;
-                const rectWidth = obstacle.width;
-                const rectHeight = obstacle.height;
+            if (obstacle.blocksMovement()) {
+                // Rectangle collision for obstacles
+                const rectLeft = obstacle.x - obstacle.width/2;
+                const rectRight = obstacle.x + obstacle.width/2;
+                const rectTop = obstacle.y - obstacle.height/2;
+                const rectBottom = obstacle.y + obstacle.height/2;
                 
-                // Find the closest point on the rectangle to the tank
-                const closestX = Math.max(rectX, Math.min(x, rectX + rectWidth));
-                const closestY = Math.max(rectY, Math.min(y, rectY + rectHeight));
+                const circleLeft = x - this.size/2;
+                const circleRight = x + this.size/2;
+                const circleTop = y - this.size/2;
+                const circleBottom = y + this.size/2;
                 
-                // Calculate distance between tank center and closest point
-                const dx = x - closestX;
-                const dy = y - closestY;
-                const distance = Math.sqrt(dx * dx + dy * dy);
-                
-                if (distance < tankRadius) {
-                    return false;
-                }
-            } else {
-                // Handle circular obstacles (legacy)
-                const dx = x - obstacle.x;
-                const dy = y - obstacle.y;
-                const distance = Math.sqrt(dx * dx + dy * dy);
-                if (distance < (this.size + obstacle.size) / 2) {
+                if (circleRight > rectLeft && circleLeft < rectRight &&
+                    circleBottom > rectTop && circleTop < rectBottom) {
                     return false;
                 }
             }
         }
+        
+        // Check other players/enemies if needed
+        for (let enemy of game.enemies) {
+            const dx = x - enemy.x;
+            const dy = y - enemy.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            if (distance < (this.size + enemy.size) / 2) {
+                return false;
+            }
+        }
+        
+        // Bushes don't block movement - player can move through them
+        
         return true;
     }
     
@@ -134,15 +173,72 @@ class Player {
             shootAngle = this.aimAngle; // Use current aim angle
         }
         
+        this.createBullets(shootAngle);
+        this.shootCooldown = this.shootDelay;
+    }
+    
+    shootKeyboard() {
+        if (this.shootCooldown > 0) return;
+        
+        this.createBullets(this.aimAngle);
+        this.shootCooldown = this.shootDelay;
+    }
+    
+    createBullets(angle) {
+        switch (this.firingMode) {
+            case 'single':
+                this.createSingleBullet(angle);
+                break;
+            case 'burst':
+                this.createBurstBullets(angle);
+                break;
+            case 'spread':
+                this.createSpreadBullets(angle);
+                break;
+        }
+    }
+    
+    createSingleBullet(angle) {
         const bullet = new Bullet(
-            this.x + Math.cos(shootAngle) * this.size/2,
-            this.y + Math.sin(shootAngle) * this.size/2,
-            shootAngle,
+            this.x + Math.cos(angle) * this.size/2,
+            this.y + Math.sin(angle) * this.size/2,
+            angle,
             'player'
         );
-        
         game.bullets.push(bullet);
-        this.shootCooldown = this.shootDelay;
+    }
+    
+    createBurstBullets(angle) {
+        // Fire 3 bullets in quick succession
+        for (let i = 0; i < 3; i++) {
+            setTimeout(() => {
+                if (game.player && game.isRunning) {
+                    const bullet = new Bullet(
+                        this.x + Math.cos(angle) * this.size/2,
+                        this.y + Math.sin(angle) * this.size/2,
+                        angle,
+                        'player'
+                    );
+                    game.bullets.push(bullet);
+                }
+            }, i * this.burstDelay);
+        }
+    }
+    
+    createSpreadBullets(angle) {
+        // Fire 3 bullets in a spread pattern
+        const spreadAngle = Math.PI / 8; // 22.5 degrees spread
+        const angles = [angle - spreadAngle, angle, angle + spreadAngle];
+        
+        angles.forEach(bulletAngle => {
+            const bullet = new Bullet(
+                this.x + Math.cos(bulletAngle) * this.size/2,
+                this.y + Math.sin(bulletAngle) * this.size/2,
+                bulletAngle,
+                'player'
+            );
+            game.bullets.push(bullet);
+        });
     }
     
     takeDamage() {
@@ -346,11 +442,17 @@ class Obstacle {
         switch (this.type) {
             case 'destructible': return 3; // Can be destroyed by bullets
             case 'crate': return 1; // Weak cover
+            case 'bush': return 2; // Light cover, can be destroyed
             case 'wall': return -1; // Indestructible
             case 'bunker': return -1; // Indestructible
             case 'fortress': return -1; // Indestructible
             default: return 1;
         }
+    }
+    
+    blocksMovement() {
+        // Bushes don't block tank movement, only bullets
+        return this.type !== 'bush';
     }
     
     takeDamage() {
@@ -376,6 +478,9 @@ class Obstacle {
                 break;
             case 'destructible':
                 this.renderDestructible(ctx);
+                break;
+            case 'bush':
+                this.renderBush(ctx);
                 break;
             case 'crate':
             default:
@@ -524,6 +629,150 @@ class Obstacle {
         ctx.fillRect(this.x + this.width/2 - 8, this.y - this.height/2 + 5, nailSize, nailSize);
         ctx.fillRect(this.x - this.width/2 + 5, this.y + this.height/2 - 8, nailSize, nailSize);
         ctx.fillRect(this.x + this.width/2 - 8, this.y + this.height/2 - 8, nailSize, nailSize);
+    }
+}
+
+// Bush class - Provides hiding cover
+class Bush {
+    constructor(x, y, size = 40) {
+        this.x = x;
+        this.y = y;
+        this.size = size;
+        this.width = size;
+        this.height = size;
+        this.type = 'bush';
+        this.providesHiding = true;
+    }
+    
+    blocksMovement() {
+        return false; // Bushes can be moved through
+    }
+    
+    providesConcealment(entity) {
+        // Check if entity is inside or overlapping with bush
+        const dx = entity.x - this.x;
+        const dy = entity.y - this.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        return distance < (this.size / 2 + entity.size / 2);
+    }
+    
+    render(ctx) {
+        ctx.save();
+        
+        // Main bush body - dark green
+        ctx.fillStyle = '#1a4d1a';
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Lighter green highlights
+        ctx.fillStyle = '#2d6b2d';
+        for (let i = 0; i < 5; i++) {
+            const angle = (i / 5) * Math.PI * 2;
+            const offsetX = Math.cos(angle) * (this.size / 4);
+            const offsetY = Math.sin(angle) * (this.size / 4);
+            ctx.beginPath();
+            ctx.arc(this.x + offsetX, this.y + offsetY, this.size / 6, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // Add some texture with small leaves
+        ctx.fillStyle = '#4d8c4d';
+        for (let i = 0; i < 8; i++) {
+            const angle = (i / 8) * Math.PI * 2 + Math.sin(Date.now() * 0.001) * 0.1;
+            const radius = this.size / 3 + Math.sin(angle * 3) * 5;
+            const x = this.x + Math.cos(angle) * radius;
+            const y = this.y + Math.sin(angle) * radius;
+            ctx.beginPath();
+            ctx.arc(x, y, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // Semi-transparent overlay to show hiding effect
+        if (this.isHidingPlayer) {
+            ctx.fillStyle = 'rgba(0, 255, 0, 0.1)';
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size / 2 + 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        ctx.restore();
+    }
+}
+
+// EndPoint class - Finish area to complete the game
+class EndPoint {
+    constructor(x, y, size = 60) {
+        this.x = x;
+        this.y = y;
+        this.size = size;
+        this.width = size;
+        this.height = size;
+        this.type = 'endpoint';
+        this.activated = false;
+        this.pulseTime = 0;
+    }
+    
+    update(deltaTime) {
+        this.pulseTime += deltaTime;
+    }
+    
+    checkPlayerReached(player) {
+        const dx = player.x - this.x;
+        const dy = player.y - this.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        return distance < (this.size / 2 + player.size / 2);
+    }
+    
+    render(ctx) {
+        ctx.save();
+        
+        // Pulsing effect
+        const pulse = Math.sin(this.pulseTime * 0.005) * 0.3 + 0.7;
+        const glowIntensity = Math.sin(this.pulseTime * 0.003) * 0.5 + 0.5;
+        
+        // Outer glow
+        ctx.shadowColor = '#00ff00';
+        ctx.shadowBlur = 20 * glowIntensity;
+        
+        // Base circle - goal area
+        ctx.fillStyle = `rgba(0, 255, 0, ${0.3 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Inner circle
+        ctx.fillStyle = `rgba(0, 255, 0, ${0.6 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size / 3, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Center dot
+        ctx.fillStyle = '#00ff00';
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Rotating border
+        ctx.strokeStyle = '#00ff00';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 5]);
+        ctx.lineDashOffset = -this.pulseTime * 0.1;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size / 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        
+        // "FINISH" text
+        ctx.shadowBlur = 5;
+        ctx.fillStyle = '#00ff00';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('FINISH', this.x, this.y - 8);
+        ctx.fillText('LINE', this.x, this.y + 8);
+        
+        ctx.restore();
     }
 }
 

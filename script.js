@@ -17,6 +17,8 @@ class Game {
         this.obstacles = [];
         this.powerups = [];
         this.particles = [];
+        this.bushes = [];
+        this.endpoint = null;
         
         // Timers
         this.enemySpawnTimer = 0;
@@ -37,6 +39,8 @@ class Game {
         this.setupCanvas();
         this.setupEventListeners();
         this.createObstacles();
+        this.createBushes();
+        this.createEndpoint();
         if (this.isMobile) {
             document.getElementById('mobileControls').classList.remove('hidden');
         }
@@ -185,6 +189,9 @@ class Game {
         
         // Destructible cover scattered around
         this.createDestructibleCover();
+        
+        // Green bushes for concealment
+        this.createBushes();
     }
     
     createLShapedBunker(x, y, corner) {
@@ -282,6 +289,28 @@ class Game {
         });
     }
     
+    createBushes() {
+        // Add green bushes for concealment - they don't block movement but provide visual cover
+        const bushPositions = [
+            {x: this.canvas.width * 0.15, y: this.canvas.height * 0.15},
+            {x: this.canvas.width * 0.85, y: this.canvas.height * 0.15},
+            {x: this.canvas.width * 0.15, y: this.canvas.height * 0.85},
+            {x: this.canvas.width * 0.85, y: this.canvas.height * 0.85},
+            {x: this.canvas.width * 0.35, y: this.canvas.height * 0.5},
+            {x: this.canvas.width * 0.65, y: this.canvas.height * 0.5},
+            {x: this.canvas.width * 0.5, y: this.canvas.height * 0.35},
+            {x: this.canvas.width * 0.5, y: this.canvas.height * 0.65},
+            {x: this.canvas.width * 0.2, y: this.canvas.height * 0.6},
+            {x: this.canvas.width * 0.8, y: this.canvas.height * 0.4}
+        ];
+        
+        bushPositions.forEach(pos => {
+            if (!this.isPositionOccupied(pos.x, pos.y, 25)) {
+                this.obstacles.push(new Obstacle(pos.x, pos.y, 30, 30, 'bush'));
+            }
+        });
+    }
+    
     isPositionOccupied(x, y, size) {
         const centerX = this.canvas.width / 2;
         const centerY = this.canvas.height / 2;
@@ -347,6 +376,20 @@ class Game {
             this.spawnPowerup();
             this.powerupSpawnTimer = 0;
         }
+        
+        // Update endpoint
+        if (this.endpoint) {
+            this.endpoint.update(deltaTime);
+            
+            // Check if player reached the endpoint
+            if (this.player && this.endpoint.checkPlayerReached(this.player)) {
+                this.gameVictory();
+                return;
+            }
+        }
+        
+        // Update bush hiding effects
+        this.updateBushHiding();
         
         this.handleCollisions();
         this.cleanup();
@@ -487,6 +530,79 @@ class Game {
         }
     }
     
+    createBushes() {
+        // Create bushes scattered around the battlefield for hiding
+        const bushPositions = [
+            { x: this.canvas.width * 0.2, y: this.canvas.height * 0.3 },
+            { x: this.canvas.width * 0.4, y: this.canvas.height * 0.7 },
+            { x: this.canvas.width * 0.6, y: this.canvas.height * 0.2 },
+            { x: this.canvas.width * 0.8, y: this.canvas.height * 0.6 },
+            { x: this.canvas.width * 0.3, y: this.canvas.height * 0.8 },
+            { x: this.canvas.width * 0.7, y: this.canvas.height * 0.4 },
+            { x: this.canvas.width * 0.15, y: this.canvas.height * 0.6 },
+            { x: this.canvas.width * 0.85, y: this.canvas.height * 0.3 }
+        ];
+        
+        for (let pos of bushPositions) {
+            if (!this.isPositionOccupied(pos.x, pos.y, 40)) {
+                const size = 35 + Math.random() * 20; // Vary bush sizes
+                this.bushes.push(new Bush(pos.x, pos.y, size));
+            }
+        }
+    }
+    
+    createEndpoint() {
+        // Place endpoint in the top-right corner
+        const x = this.canvas.width - 80;
+        const y = 80;
+        this.endpoint = new EndPoint(x, y, 60);
+    }
+    
+    updateBushHiding() {
+        // Update bush hiding effects for player and enemies
+        this.bushes.forEach(bush => {
+            bush.isHidingPlayer = false;
+            if (this.player && bush.providesConcealment(this.player)) {
+                bush.isHidingPlayer = true;
+                // Player gets slight damage reduction when hidden
+                this.player.isHidden = true;
+            }
+        });
+        
+        // Reset player hidden status if not in any bush
+        if (this.player) {
+            this.player.isHidden = this.bushes.some(bush => bush.providesConcealment(this.player));
+        }
+    }
+    
+    gameVictory() {
+        this.isRunning = false;
+        document.getElementById('hud').classList.add('hidden');
+        
+        // Create victory screen
+        const victoryScreen = document.createElement('div');
+        victoryScreen.className = 'overlay';
+        victoryScreen.innerHTML = `
+            <div class="overlay-content">
+                <h1 style="color: #00ff00;">MISSION COMPLETE!</h1>
+                <div id="victoryStats">
+                    <p>Final Score: <span style="color: #ffff00;">${this.score}</span></p>
+                    <p>Time: <span style="color: #ffff00;">${Math.floor(this.gameTime / 60000)}:${Math.floor((this.gameTime % 60000) / 1000).toString().padStart(2, '0')}</span></p>
+                    <p style="color: #00ffff;">You successfully reached the finish line!</p>
+                </div>
+                <button id="playAgainVictory" class="game-button">Play Again</button>
+            </div>
+        `;
+        
+        document.body.appendChild(victoryScreen);
+        
+        // Add event listener for play again button
+        document.getElementById('playAgainVictory').addEventListener('click', () => {
+            document.body.removeChild(victoryScreen);
+            this.startGame();
+        });
+    }
+    
     createExplosion(x, y, color) {
         for (let i = 0; i < 8; i++) {
             const angle = (i / 8) * Math.PI * 2;
@@ -512,8 +628,14 @@ class Game {
     }
     
     render() {
-        this.ctx.fillStyle = '#000';
-        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        // Battlefield background
+        this.renderBattlefieldBackground();
+        
+        // Render endpoint first (behind everything)
+        if (this.endpoint) this.endpoint.render(this.ctx);
+        
+        // Render bushes (behind units)
+        this.bushes.forEach(bush => bush.render(this.ctx));
         
         this.obstacles.forEach(obstacle => obstacle.render(this.ctx));
         this.powerups.forEach(powerup => powerup.render(this.ctx));
@@ -521,6 +643,60 @@ class Game {
         this.enemies.forEach(enemy => enemy.render(this.ctx));
         this.bullets.forEach(bullet => bullet.render(this.ctx));
         this.particles.forEach(particle => particle.render(this.ctx));
+    }
+    
+    renderBattlefieldBackground() {
+        // Base terrain color
+        this.ctx.fillStyle = '#2d4a2b';
+        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        
+        // Add dirt patches
+        this.ctx.fillStyle = '#3a2f1a';
+        for (let i = 0; i < 15; i++) {
+            const x = (i * 123 + 50) % this.canvas.width;
+            const y = (i * 87 + 30) % this.canvas.height;
+            const size = 30 + (i * 7) % 40;
+            this.ctx.beginPath();
+            this.ctx.arc(x, y, size, 0, Math.PI * 2);
+            this.ctx.fill();
+        }
+        
+        // Add mud patches
+        this.ctx.fillStyle = '#1a1a0d';
+        for (let i = 0; i < 10; i++) {
+            const x = (i * 157 + 100) % this.canvas.width;
+            const y = (i * 113 + 80) % this.canvas.height;
+            const width = 40 + (i * 5) % 30;
+            const height = 20 + (i * 3) % 15;
+            this.ctx.fillRect(x, y, width, height);
+        }
+        
+        // Add scattered rocks
+        this.ctx.fillStyle = '#4a4a4a';
+        for (let i = 0; i < 20; i++) {
+            const x = (i * 97 + 25) % this.canvas.width;
+            const y = (i * 73 + 60) % this.canvas.height;
+            const size = 3 + (i * 2) % 8;
+            this.ctx.beginPath();
+            this.ctx.arc(x, y, size, 0, Math.PI * 2);
+            this.ctx.fill();
+        }
+        
+        // Add tire tracks
+        this.ctx.strokeStyle = '#1a1a0d';
+        this.ctx.lineWidth = 8;
+        this.ctx.setLineDash([10, 5]);
+        for (let i = 0; i < 5; i++) {
+            const startX = (i * 200) % this.canvas.width;
+            const startY = (i * 150 + 100) % this.canvas.height;
+            const endX = startX + 150;
+            const endY = startY + (i % 2 === 0 ? 50 : -50);
+            this.ctx.beginPath();
+            this.ctx.moveTo(startX, startY);
+            this.ctx.lineTo(endX, endY);
+            this.ctx.stroke();
+        }
+        this.ctx.setLineDash([]);
     }
     
     updateHUD() {
